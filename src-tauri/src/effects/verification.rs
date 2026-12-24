@@ -252,116 +252,108 @@ fn build_default_params(
     }
 
     // Effect-specific overrides that need stronger defaults to be visible
-    match effect_id {
-        "noise.gaussian" => {
-            map.insert("std_dev".to_string(), json!(20.0));
+    for (id, overrides) in stronger_default_overrides() {
+        if id == effect_id {
+            for (key, val) in overrides {
+                map.insert(key.to_string(), val);
+            }
         }
-        "noise.uniform" => {
-            map.insert("range".to_string(), json!(50.0));
-        }
-        "noise.salt_pepper" => {
-            map.insert("density".to_string(), json!(0.1));
-        }
-        "noise.fractal" => {
-            map.insert("amount".to_string(), json!(5.0));
-        }
-        "glitch.byte_insert" | "glitch.byte_flip" | "glitch.byte_zero" => {
-            map.insert("amount".to_string(), json!(0.1));
-        }
-        "glitch.byte_reverse" => {
-            // Its only parameter is chunk_size, not amount.
-            map.insert("chunk_size".to_string(), json!(8.0));
-        }
-        "glitch.slice_shift" => {
-            map.insert("max_shift".to_string(), json!(50.0));
-        }
-        "glitch.edge_stretch" => {
-            map.insert("amount".to_string(), json!(20.0));
-        }
-        "glitch.macroblock_glitch" => {
-            // This effect names its params after the shader uniforms.
-            map.insert("u_intensity".to_string(), json!(0.5));
-            map.insert("u_blockSize".to_string(), json!(16.0));
-        }
-        "glitch.databend" => {
-            map.insert("amount".to_string(), json!(0.3));
-        }
-        "glitch.sorting_glitch" => {
-            map.insert("u_threshold".to_string(), json!(0.0));
-            map.insert("u_intensity".to_string(), json!(10.0));
-            map.insert("u_sort_mode".to_string(), json!("brightness"));
-        }
-        "pixel_geo.pixel_sort" => {
-            map.insert("threshold".to_string(), json!(128));
-        }
-        "pixel_geo.block_shift" => {
-            map.insert("block_size".to_string(), json!(32.0));
-            map.insert("max_shift".to_string(), json!(20.0));
-        }
-        "color.rgb_shift" => {
-            map.insert("r_shift".to_string(), json!(30.0));
-            map.insert("g_shift".to_string(), json!(-15.0));
-            map.insert("b_shift".to_string(), json!(10.0));
-        }
-        "color.lift_gamma_gain" => {
-            map.insert("lift_r".to_string(), json!(0.5));
-            map.insert("lift_g".to_string(), json!(0.5));
-            map.insert("lift_b".to_string(), json!(0.5));
-            map.insert("gamma_r".to_string(), json!(1.2));
-            map.insert("gamma_g".to_string(), json!(1.2));
-            map.insert("gamma_b".to_string(), json!(1.2));
-            map.insert("gain_r".to_string(), json!(1.5));
-            map.insert("gain_g".to_string(), json!(1.5));
-            map.insert("gain_b".to_string(), json!(1.5));
-        }
-        "color.brightness_contrast" => {
-            map.insert("brightness".to_string(), json!(40.0));
-            map.insert("contrast".to_string(), json!(1.5));
-        }
-        "analog.chromatic_aberration" => {
-            map.insert("shift".to_string(), json!(15.0));
-        }
-        "analog.scan_drift" => {
-            map.insert("amplitude".to_string(), json!(10.0));
-        }
-        "analog.vhs" => {
-            map.insert("tracking".to_string(), json!(0.5));
-        }
-        "overlay.crosshairs" | "overlay.rule_of_thirds" | "overlay.safe_area" => {
-            map.insert("line_width".to_string(), json!(2.0));
-            map.insert("opacity".to_string(), json!(1.0));
-        }
-        "overlay.pixel_grid" => {
-            map.insert("size".to_string(), json!(10.0));
-            map.insert("opacity".to_string(), json!(1.0));
-        }
-        "dithering.random_noise" => {
-            map.insert("amount".to_string(), json!(0.5));
-        }
-        "dithering.blue_noise" => {
-            map.insert("strength".to_string(), json!(1.0));
-        }
-        "audio_reactive.audio_dither" => {
-            map.insert("base_threshold".to_string(), json!(0.5));
-            map.insert("modulation".to_string(), json!(0.8));
-        }
-        "audio_reactive.bass_pulse" => {
-            map.insert("sensitivity".to_string(), json!(1.0));
-        }
-        "audio_reactive.beat_glitch" => {
-            map.insert("corruption".to_string(), json!(0.5));
-        }
-        "audio_reactive.spectral_shift" => {
-            map.insert("shift_amount".to_string(), json!(1.0));
-        }
-        "datamoshing.stop" => {
-            map.insert("threshold".to_string(), json!(50.0));
-            map.insert("n_frames".to_string(), json!(5.0));
-        }
-        _ => {}
     }
 
     map
+}
+
+/// Per-effect "stronger than default" param values layered over the generic
+/// defaults so subtle effects are visible in a single still-frame check.
+/// Kept as data — not a `match` inside `build_default_params` — so the test
+/// module can iterate it: every effect id must be registered and every key
+/// must be a param the effect declares, or the override silently does
+/// nothing (the schema drift `allowlist_tests` guards elsewhere). Pinned by
+/// `param_overrides_reference_real_params`.
+fn stronger_default_overrides() -> Vec<(&'static str, Vec<(&'static str, serde_json::Value)>)> {
+    use serde_json::json;
+    vec![
+        ("noise.gaussian", vec![("std_dev", json!(20.0))]),
+        ("noise.uniform", vec![("range", json!(50.0))]),
+        ("noise.salt_pepper", vec![("density", json!(0.1))]),
+        ("noise.fractal", vec![("amount", json!(5.0))]),
+        ("glitch.byte_insert", vec![("amount", json!(0.1))]),
+        ("glitch.byte_flip", vec![("amount", json!(0.1))]),
+        ("glitch.byte_zero", vec![("amount", json!(0.1))]),
+        // byte_reverse's only parameter is chunk_size, not amount.
+        ("glitch.byte_reverse", vec![("chunk_size", json!(8.0))]),
+        ("glitch.slice_shift", vec![("max_shift", json!(50.0))]),
+        ("glitch.edge_stretch", vec![("amount", json!(20.0))]),
+        // macroblock_glitch names its params after the shader uniforms.
+        (
+            "glitch.macroblock_glitch",
+            vec![("u_intensity", json!(0.5)), ("u_blockSize", json!(16.0))],
+        ),
+        ("glitch.databend", vec![("amount", json!(0.3))]),
+        (
+            "glitch.sorting_glitch",
+            vec![
+                ("u_threshold", json!(0.0)),
+                ("u_intensity", json!(10.0)),
+                ("u_sort_mode", json!("brightness")),
+            ],
+        ),
+        ("pixel_geo.pixel_sort", vec![("threshold", json!(128))]),
+        (
+            "pixel_geo.block_shift",
+            vec![("block_size", json!(32.0)), ("max_shift", json!(20.0))],
+        ),
+        (
+            "color.rgb_shift",
+            vec![
+                ("r_shift", json!(30.0)),
+                ("g_shift", json!(-15.0)),
+                ("b_shift", json!(10.0)),
+            ],
+        ),
+        (
+            "color.lift_gamma_gain",
+            vec![
+                ("lift_r", json!(0.5)),
+                ("lift_g", json!(0.5)),
+                ("lift_b", json!(0.5)),
+                ("gamma_r", json!(1.2)),
+                ("gamma_g", json!(1.2)),
+                ("gamma_b", json!(1.2)),
+                ("gain_r", json!(1.5)),
+                ("gain_g", json!(1.5)),
+                ("gain_b", json!(1.5)),
+            ],
+        ),
+        (
+            "color.brightness_contrast",
+            vec![("brightness", json!(40.0)), ("contrast", json!(1.5))],
+        ),
+        ("analog.chromatic_aberration", vec![("shift", json!(15.0))]),
+        ("analog.scan_drift", vec![("amplitude", json!(10.0))]),
+        ("analog.vhs", vec![("tracking", json!(0.5))]),
+        ("dithering.blue_noise", vec![("strength", json!(1.0))]),
+        (
+            "audio_reactive.audio_dither",
+            vec![("base_threshold", json!(0.5)), ("modulation", json!(0.8))],
+        ),
+        (
+            "audio_reactive.bass_pulse",
+            vec![("sensitivity", json!(1.0))],
+        ),
+        (
+            "audio_reactive.beat_glitch",
+            vec![("corruption", json!(0.5))],
+        ),
+        (
+            "audio_reactive.spectral_shift",
+            vec![("shift_amount", json!(1.0))],
+        ),
+        (
+            "datamoshing.stop",
+            vec![("threshold", json!(50.0)), ("n_frames", json!(5.0))],
+        ),
+    ]
 }
 
 /// Animate parameters for a given time. For verification we just vary a `time` parameter and
@@ -879,5 +871,30 @@ mod allowlist_tests {
             unknown.is_empty(),
             "NEEDS_INPUT_EFFECTS names effects that are not registered: {unknown:?}"
         );
+    }
+
+    /// `stronger_default_overrides` only works when each key lands on a param
+    /// the effect actually declares — a rename on either side turns the
+    /// override into a silent no-op, the same drift this module was added to
+    /// stop. The effect id must also still be registered.
+    #[test]
+    fn param_overrides_reference_real_params() {
+        let registry = EffectRegistry::new();
+        for (effect_id, overrides) in stronger_default_overrides() {
+            let effect = registry.get(effect_id).unwrap_or_else(|| {
+                panic!("param override names unregistered effect '{effect_id}'")
+            });
+            let meta = effect.meta();
+            let declared: std::collections::HashSet<&str> =
+                meta.parameters.iter().map(|p| p.id.as_str()).collect();
+            for (key, _) in &overrides {
+                assert!(
+                    declared.contains(key),
+                    "{effect_id} override '{key}' is not a declared parameter — \
+                     the override silently does nothing; update the key or \
+                     drop the dead entry"
+                );
+            }
+        }
     }
 }

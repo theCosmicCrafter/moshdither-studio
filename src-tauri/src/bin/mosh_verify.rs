@@ -96,6 +96,19 @@ fn print_usage() {
     eprintln!("  mosh-verify status");
 }
 
+/// Write the `status|effect_id|output|notes` CSV report shared by the render
+/// subcommands. A failed write exits the process — a verification run that
+/// produced no report must not print a path that does not exist.
+fn write_report(output_dir: &str, report_name: &str, report_lines: &[String]) -> String {
+    let report_path = format!("{}/{}", output_dir, report_name);
+    let report_content = format!("status|effect_id|output|notes\n{}", report_lines.join("\n"));
+    if let Err(e) = std::fs::write(&report_path, report_content) {
+        eprintln!("Error writing report {}: {}", report_path, e);
+        std::process::exit(2);
+    }
+    report_path
+}
+
 fn cmd_verify_all(args: &[String]) -> ExitCode {
     let mut format = "text";
     let mut filter: Option<&str> = None;
@@ -759,12 +772,7 @@ fn cmd_render_all(args: &[String]) -> ExitCode {
     }
 
     // Write summary report
-    let report_path = format!("{}/render-report.csv", output_dir);
-    let report_content = format!("status|effect_id|output|notes\n{}", report_lines.join("\n"));
-    if let Err(e) = std::fs::write(&report_path, report_content) {
-        eprintln!("Error writing report {}: {}", report_path, e);
-        return ExitCode::from(2);
-    }
+    let report_path = write_report(&output_dir, "render-report.csv", &report_lines);
 
     eprintln!("\n=== Render Summary ===");
     eprintln!("Total effects: {}", stats.total);
@@ -1354,12 +1362,7 @@ fn cmd_audio_render(args: &[String]) -> ExitCode {
     }
 
     // Write report
-    let report_path = format!("{}/audio-render-report.csv", output_dir);
-    let report_content = format!("status|effect_id|output|notes\n{}", report_lines.join("\n"));
-    if let Err(e) = std::fs::write(&report_path, report_content) {
-        eprintln!("Error writing report {}: {}", report_path, e);
-        return ExitCode::from(2);
-    }
+    let report_path = write_report(&output_dir, "audio-render-report.csv", &report_lines);
 
     eprintln!("\n=== Audio Render Summary ===");
     eprintln!("Total effects: {}", audio_effects.len());
@@ -1452,7 +1455,8 @@ fn animate_effect_params(
             }
         }
         // CRC mismatch: animate shift_amount and scanline_interval.
-        // Must be integer JSON values because the effect reads them via as_u64().
+        // Integer params, so animate with integer steps (the shared readers
+        // would round floats, but the ramp is cleaner in ints).
         "glitch.crc_mismatch" => {
             if params.contains_key("shift_amount") {
                 params.insert(
@@ -1861,12 +1865,7 @@ fn cmd_animate_all(args: &[String]) -> ExitCode {
     }
 
     // Write report
-    let report_path = format!("{}/animate-report.csv", output_dir);
-    let report_content = format!("status|effect_id|output|notes\n{}", report_lines.join("\n"));
-    if let Err(e) = std::fs::write(&report_path, report_content) {
-        eprintln!("Error writing report {}: {}", report_path, e);
-        return ExitCode::from(2);
-    }
+    let report_path = write_report(&output_dir, "animate-report.csv", &report_lines);
 
     eprintln!("\n=== Animation Summary ===");
     eprintln!("Total effects: {}", metas.len());
