@@ -17,29 +17,41 @@ HEAP_CORRUPTION_CODE = 0xC0000374  # STATUS_HEAP_CORRUPTION
 # PIDs seen on the previous sample; used to detect terminated processes.
 known_pids: set = set()
 
+# One-shot flag so a missing/broken nvidia-smi is announced once per run
+# instead of being silently read as 0 MB VRAM every sample.
+_vram_unavailable_announced = False
+
 def get_vram_usage():
+    """Per-process VRAM in MB keyed by PID, or None when nvidia-smi cannot
+    answer. None keeps "tool missing/failed" distinct from "tool ran and
+    reported no usage" -- conflating the two was reporting 0 MB VRAM on
+    machines without nvidia-smi."""
     try:
         # Get VRAM usage per process using nvidia-smi
         result = subprocess.run(
             ['nvidia-smi', '--query-compute-apps=pid,used_memory', '--format=csv,noheader,nounits'],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True
+            text=True,
+            timeout=15
         )
-        if result.returncode != 0:
-            return {}
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
 
-        vram_map = {}
-        for line in result.stdout.strip().split('\n'):
-            if line:
-                parts = line.split(',')
-                if len(parts) == 2:
+    vram_map = {}
+    for line in result.stdout.strip().split('\n'):
+        if line:
+            parts = line.split(',')
+            if len(parts) == 2:
+                try:
                     pid = int(parts[0].strip())
                     vram_mb = float(parts[1].strip())
                     vram_map[pid] = vram_mb
-        return vram_map
-    except Exception:
-        return {}
+                except ValueError:
+                    continue
+    return vram_map
 
 def find_target_processes():
     tauri_pids = []
@@ -126,6 +138,7 @@ def log_crash(pid: int, info: dict):
     print(f"  Logged to {CRASH_LOG_FILE}\n")
 
 def log_resources():
+    global _vram_unavailable_announced
     print(f"Starting resource profiling. Logging to {OUTPUT_FILE}")
     print("Press Ctrl+C to stop.")
 
@@ -138,7 +151,12 @@ def log_resources():
                 tauri_pids, sam3_pids = find_target_processes()
                 all_pids = set(tauri_pids + sam3_pids)
                 check_terminated_processes(all_pids)
-                vram_map = get_vram_usage()
+                vram_available = get_vram_usage()
+                vram_unavailable = vram_available is None
+                vram_map = vram_available or {}
+                if vram_unavailable and not _vram_unavailable_announced:
+                    print("  [WARN] nvidia-smi unavailable — VRAM columns will read 'unavailable', not 0 MB")
+                    _vram_unavailable_announced = True
 
                 tauri_ram = 0
                 tauri_vram = 0
@@ -163,15 +181,17 @@ def log_resources():
                 writer.writerow([
                     datetime.now().isoformat(),
                     round(tauri_ram, 2),
-                    round(tauri_vram, 2),
+                    "unavailable" if vram_unavailable else round(tauri_vram, 2),
                     round(sam3_ram, 2),
-                    round(sam3_vram, 2)
+                    "unavailable" if vram_unavailable else round(sam3_vram, 2)
                 ])
                 f.flush()
 
+                tauri_vram_str = "n/a" if vram_unavailable else f"{tauri_vram:.1f}MB"
+                sam3_vram_str = "n/a" if vram_unavailable else f"{sam3_vram:.1f}MB"
                 print(f"[{datetime.now().strftime('%H:%M:%S')}] "
-                      f"Tauri (RAM: {tauri_ram:.1f}MB, VRAM: {tauri_vram:.1f}MB) | "
-                      f"SAM3 (RAM: {sam3_ram:.1f}MB, VRAM: {sam3_vram:.1f}MB)")
+                      f"Tauri (RAM: {tauri_ram:.1f}MB, VRAM: {tauri_vram_str}) | "
+                      f"SAM3 (RAM: {sam3_ram:.1f}MB, VRAM: {sam3_vram_str})")
 
                 time.sleep(2)
         except KeyboardInterrupt:

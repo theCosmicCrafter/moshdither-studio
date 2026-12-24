@@ -4,9 +4,10 @@ Living pass-down note. Update it at the end of every session and commit it.
 It lives in `docs/` on purpose: the previous handoff sat in `outputs/`, which is
 gitignored, so it never travelled with the branch.
 
-**Last updated:** 2026-11-24 · branch `feat/phase1-look-legit` @ `ad1af0d`
-(All 3 phases of the reskin megaplan COMPLETE + deferred items + codebase
-quality sweep — all gates green, three-domain audit remediated, PSA Pass)
+**Last updated:** 2026-12-24 · branch `devin/phase6-test-tooling-integrity`
+(Phase-6 "fail loudly" residual pass — 5 dead param-override entries caught
+and removed by the new guard test; write_report shared in mosh-verify;
+scan_gate + profiler + stress spec residuals closed)
 
 ## Reskin megaplan progress (feat/phase1-look-legit)
 
@@ -174,6 +175,18 @@ spec's honest skip when both render targets are unavailable), secret scan
 clean. `mosh-verify` release binary rebuilt fresh — real-backend.spec.ts
 refuses to run against a stale binary, so rebuild it after touching Rust:
 `cargo build --release --bin mosh-verify --manifest-path src-tauri/Cargo.toml`.
+
+**Residual pass 2026-12-24 (`devin/phase6-test-tooling-integrity`):** the
+"all 74 done" claim above had leftovers — `param_overrides_reference_real_params`
+in verification.rs now guards the override table (it caught `overlay.*`
+overrides for effects that are not registered and `random_noise.amount` for
+an effect with no declared params — all removed); `mosh_verify` has a single
+`write_report` that exits non-zero on write failure; `mcp-security.py` runs
+all three scanners through one `_run_scanner` so a missing binary reports
+`{status:"error"}` the gate blocks on instead of escaping the tool call;
+`resource_profiler.py` reports a missing nvidia-smi as `unavailable` in the
+CSV/console instead of 0 MB; the stress spec's no-sliders path `test.skip`s
+instead of console.log+return false-passing.
 
 **E2E flake note:** `openPresetPanel` waits 30s for the lazy `PresetPanel`
 chunk — a spec that reaches it before Vite's fresh-server transform finishes

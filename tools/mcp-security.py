@@ -12,14 +12,30 @@ import subprocess, json, pathlib
 
 mcp = FastMCP("security-scanner", port=9991)
 
+
+def _run_scanner(argv: list, parse) -> dict:
+    """Spawn a scanner and translate its JSON stdout via `parse`.
+
+    Spawn failures (missing binary, OS error) used to happen outside the
+    try blocks below, so a missing semgrep/gitleaks escaped as a crashed
+    tool call instead of a reportable {"status": "error"} that scan_gate
+    can block on. Non-JSON stdout (usage errors, banners) lands in the
+    same "error" shape, never "clean".
+    """
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"status": "error", "error": f"could not spawn {argv[0]}: {e}"}
+    try:
+        return parse(result)
+    except Exception as e:
+        return {"status": "error", "error": str(e), "raw": result.stderr[:500]}
+
+
 @mcp.tool()
 def run_semgrep(path: str = ".", config: str = "p/owasp-top-ten") -> dict:
     """Run Semgrep SAST scan. Returns SARIF-lite finding list."""
-    result = subprocess.run(
-        ["semgrep", "scan", f"--config={config}", "--severity=ERROR", "--json", path],
-        capture_output=True, text=True
-    )
-    try:
+    def parse(result):
         data = json.loads(result.stdout)
         findings = data.get("results", [])
         return {
@@ -31,17 +47,15 @@ def run_semgrep(path: str = ".", config: str = "p/owasp-top-ten") -> dict:
                 for f in findings[:20]
             ]
         }
-    except Exception as e:
-        return {"status": "error", "error": str(e), "raw": result.stderr[:500]}
+    return _run_scanner(
+        ["semgrep", "scan", f"--config={config}", "--severity=ERROR", "--json", path],
+        parse,
+    )
 
 @mcp.tool()
 def run_gitleaks(path: str = ".") -> dict:
     """Run gitleaks secret detection on working tree."""
-    result = subprocess.run(
-        ["gitleaks", "detect", "--source", path, "--exit-code", "1", "--json"],
-        capture_output=True, text=True
-    )
-    try:
+    def parse(result):
         leaks = json.loads(result.stdout) if result.stdout.strip() else []
         return {
             "status": "secrets_found" if leaks else "clean",
@@ -52,18 +66,15 @@ def run_gitleaks(path: str = ".") -> dict:
                 for l in leaks
             ]
         }
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
+    return _run_scanner(
+        ["gitleaks", "detect", "--source", path, "--exit-code", "1", "--json"],
+        parse,
+    )
 
 @mcp.tool()
 def run_bandit(path: str = ".") -> dict:
     """Run Bandit Python SAST. Returns HIGH+ findings."""
-    result = subprocess.run(
-        ["python", "-m", "bandit", "-r", path, "-ll", "-f", "json",
-         "-x", "tests/,venv/,node_modules/,sam3_env/,audit_venv/"],
-        capture_output=True, text=True
-    )
-    try:
+    def parse(result):
         data = json.loads(result.stdout)
         issues = data.get("results", [])
         return {
@@ -77,8 +88,11 @@ def run_bandit(path: str = ".") -> dict:
                 for i in issues[:20]
             ]
         }
-    except Exception as e:
-        return {"status": "error", "error": str(e), "raw": result.stderr[:500]}
+    return _run_scanner(
+        ["python", "-m", "bandit", "-r", path, "-ll", "-f", "json",
+         "-x", "tests/,venv/,node_modules/,sam3_env/,audit_venv/"],
+        parse,
+    )
 
 @mcp.tool()
 def digest_sarif(sarif_path: str) -> dict:
