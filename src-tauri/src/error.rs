@@ -38,6 +38,12 @@ pub enum AppError {
     #[error("Task failed: {0}")]
     TaskJoin(#[from] tokio::task::JoinError),
 
+    /// A user-initiated cancel. Not a failure -- the operation stopped on
+    /// purpose -- but the operation did not complete, so it still travels
+    /// the `Err` channel.
+    #[error("{0}")]
+    Cancelled(String),
+
     /// The export semaphore was closed while a command waited on it.
     #[error("Export queue error: {0}")]
     ExportQueue(#[from] tokio::sync::AcquireError),

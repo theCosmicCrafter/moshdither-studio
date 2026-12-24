@@ -3171,41 +3171,33 @@ fn run_cancellable(
     let (stdout_buf, stderr_buf, stdout_thread, stderr_thread) =
         crate::proc::spawn_pipe_readers(&mut child).map_err(|e| e.to_string())?;
 
-    // Kill, then give the child a bounded window to die.
-    //
     // Do NOT join the readers on a kill path: the job is dropped at `return`,
     // AFTER a join -- and the join cannot finish while a surviving grandchild
     // holds the inherited pipe handles. Joining first meant the tree died only
     // when the orphan finished on its own. The JoinHandles detach at `return`
-    // instead. This is the opposite of ffmpeg's `kill_child_and_join`, which
-    // can join because its children spawn no pipe-holding grandchildren.
-    let kill_gracefully = |child: &mut std::process::Child| {
-        let _ = child.kill();
-        let _ = child.wait_timeout(Duration::from_secs(10));
-    };
-
+    // instead. This is the opposite of `proc::kill_and_reap`, which can join
+    // because its callers' children spawn no pipe-holding grandchildren.
     let started = std::time::Instant::now();
     let status = loop {
         if cancel.load(Ordering::Relaxed) {
-            kill_gracefully(&mut child);
+            crate::proc::kill_and_wait(&mut child);
             return Err("Cancelled by user".to_string());
         }
         if started.elapsed() > timeout {
-            kill_gracefully(&mut child);
+            crate::proc::kill_and_wait(&mut child);
             return Err(format!("Process timed out after {:?}", timeout));
         }
         match child.wait_timeout(poll_interval) {
             Ok(status) => break status,
             Err(e) if e.kind() == ErrorKind::TimedOut => continue,
             Err(e) => {
-                kill_gracefully(&mut child);
+                crate::proc::kill_and_wait(&mut child);
                 return Err(format!("Failed to wait for process: {}", e));
             }
         }
     };
 
-    let _ = stdout_thread.join();
-    let _ = stderr_thread.join();
+    crate::proc::join_readers([stdout_thread, stderr_thread]);
     let stdout = stdout_buf.lock().map(|g| g.clone()).unwrap_or_default();
     let stderr = stderr_buf.lock().map(|g| g.clone()).unwrap_or_default();
     Ok(std::process::Output {

@@ -4,9 +4,9 @@ Living pass-down note. Update it at the end of every session and commit it.
 It lives in `docs/` on purpose: the previous handoff sat in `outputs/`, which is
 gitignored, so it never travelled with the branch.
 
-**Last updated:** 2026-11-24 · branch `feat/phase1-look-legit` @ `ad1af0d`
-(All 3 phases of the reskin megaplan COMPLETE + deferred items + codebase
-quality sweep — all gates green, three-domain audit remediated, PSA Pass)
+**Last updated:** 2026-12-24 · branch `devin/replay-ffmpeg-teardown`
+(Code-quality plan wrapped: PR #69 Phase-6 residuals, PR #70 salvage from
+superseded #63/#64, PR #71 replay of #65 — all open against master)
 
 ## Reskin megaplan progress (feat/phase1-look-legit)
 
@@ -129,8 +129,8 @@ included — binary freshly built), secret-scan clean every commit.
 
 ## Quality-plan progress (docs/moshdither-code-quality-plan.html, 74 findings)
 
-Branch protocol now in use: feature branches → `dev` → `master` at release.
-`dev` currently sits 30+ commits ahead of `master`; all gates green.
+Branch protocol: `dev` is fully merged — it carries no commits beyond
+`master` now; feature branches go straight onto `master`.
 
 **ALL 74 FINDINGS DONE.** Phase 0 (PRs #57-#62 + `quality-fixes`) merged earlier;
 phases 1-6 completed across commits `2a79e72`, `da49867`, `16407fa`, `b57dbb9`,
@@ -144,10 +144,12 @@ must not regress:
 - **process_video:** trait default in `types.rs` — do not re-add per-effect
   copies.
 - **Subprocess cleanup:** `proc::spawn_pipe_readers` drains child pipes for
-  BOTH cancellable paths; `kill_child_and_join` (ffmpeg) joins readers on kill
-  because ffmpeg spawns no pipe-holding grandchildren; `run_cancellable`
-  (commands.rs) deliberately does NOT join on kill (mosh-cli grandchildren
-  hold inherited handles — joining deadlocks). Opposite by design.
+  BOTH cancellable paths; `proc::kill_and_reap` joins readers on kill for
+  children that spawn no pipe-holding grandchildren (ffmpeg), while
+  `run_cancellable` (commands.rs) deliberately does NOT join on kill
+  (mosh-cli grandchildren hold inherited handles — joining deadlocks).
+  `proc::wait_and_reap` is for children probably already dying (closed
+  pipe): bounded grace first, kill only on timeout. Opposite by design.
 - **IPC:** all invoke() calls route through `src/lib/tauri.ts` adapters.
   Errors are typed `AppError` variants; recovery checks use
   `is_sam3_transport_failure()` / `NO_AUDIO_STREAM_ERROR`, never substring
@@ -174,6 +176,16 @@ spec's honest skip when both render targets are unavailable), secret scan
 clean. `mosh-verify` release binary rebuilt fresh — real-backend.spec.ts
 refuses to run against a stale binary, so rebuild it after touching Rust:
 `cargo build --release --bin mosh-verify --manifest-path src-tauri/Cargo.toml`.
+
+**2026-12-24 wrap-up (PRs #69/#70/#71 open):** the "all done" claim had
+leftovers — `param_overrides_reference_real_params` (verification.rs) now
+guards the override table and caught 5 dead entries; `mosh_verify` shares
+one `write_report`; `mcp-security.py` scanner errors surface as
+`{status:"error"}`; the profiler reports missing nvidia-smi as
+`unavailable`; the stress spec `test.skip`s instead of false-passing.
+Stale Nov-2 PRs triaged: #63/#64 closed as superseded (implementations
+landed identically), #65 replayed as #71 (`AppError::Cancelled` +
+`wait_and_reap` were still missing).
 
 **E2E flake note:** `openPresetPanel` waits 30s for the lazy `PresetPanel`
 chunk — a spec that reaches it before Vite's fresh-server transform finishes
