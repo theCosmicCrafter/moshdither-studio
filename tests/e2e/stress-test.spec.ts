@@ -125,13 +125,10 @@ test.describe("UI Stress Testing", () => {
     await page
       .waitForSelector("[data-testid='app-layout']", { state: "attached", timeout: 10000 });
 
-    // Find all range sliders
+    // Find all range sliders. test.skip (not console.log+return) so a run
+    // that exercised nothing reports a skip instead of a false pass.
     const sliders = await page.$$('input[type="range"]');
-
-    if (sliders.length === 0) {
-      console.log("No sliders found — skipping slider scrubbing test");
-      return;
-    }
+    test.skip(sliders.length === 0, "no range sliders rendered in this environment");
 
     // Rapidly scrub each slider
     for (let s = 0; s < Math.min(sliders.length, 5); s++) {
